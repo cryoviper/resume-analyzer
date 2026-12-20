@@ -17,6 +17,7 @@ Check your resume against a job description. Get a match score out of 100, the s
   - contact info and profile links
 - Detects 90+ skills with aliases (`reactjs` → React, `k8s` → Kubernetes, `ci/cd`, `C++`, `C#`)
 - Sample resume and job post to try it instantly
+- Clears old results after edits and reports when a job post has no recognized keywords
 - Warns when a PDF is a scanned image with no selectable text
 
 ## How it works
@@ -42,11 +43,11 @@ npx serve .
 
 No backend and no tracking. The resume is read and analysed in the page itself. The only network request is loading PDF.js from a CDN.
 
-## What I learned
+## Interpreting a score
 
-- Parsing PDFs in the browser with PDF.js
-- Designing a fair scoring system and explaining each part to the user
-- Writing regexes that are strict enough to avoid false matches
+Load the sample resume and job, then change the job description. The previous score disappears until you run the comparison again. A posting with no recognized skills gets general feedback instead of a misleading 0/0 match.
+
+The score uses a fixed dictionary and weighted rules. It cannot predict an interview or a hiring decision.
 
 ---
 
