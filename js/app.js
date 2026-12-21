@@ -170,3 +170,19 @@ function render(r, hasJob) {
   if (!tips.length) tips.push("Looks solid. Tailor your summary to each job and keep it to one page.");
   $("tips").replaceChildren(...tips.slice(0, 5).map((t) => el("li", null, t)));
 }
+
+
+const example = document.getElementById('example');
+function protectDraft() {
+  example.hidden = Boolean($("resume").value || $("job").value);
+}
+example.onclick = () => {
+  if ($("resume").value || $("job").value) return;
+  $("sample").click();
+  $("sampleJob").click();
+  $("form").requestSubmit();
+  protectDraft();
+};
+$("form").addEventListener("input", protectDraft);
+$("form").addEventListener("click", protectDraft);
+new MutationObserver(protectDraft).observe($("fileNote"), {childList:true});
