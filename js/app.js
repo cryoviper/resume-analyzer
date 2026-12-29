@@ -1,4 +1,5 @@
-import { analyze } from "./analyze.js";
+import { pageText } from "./pdf-text.js";
+import { analyze } from "./analyze.js?v=sections2";
 import { SAMPLE_RESUME, SAMPLE_JOB } from "./samples.js";
 
 const $ = (id) => document.getElementById(id);
@@ -16,13 +17,20 @@ async function readPdf(file, id) {
   const doc = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
   try {
     const pages = [];
+    const profiles = new Set();
     for (let i = 1; i <= doc.numPages; i++) {
       if (id !== revision) return null;
-      const content = await (await doc.getPage(i)).getTextContent();
-      let text = "";
-      for (const item of content.items) text += item.str + (item.hasEOL ? "\n" : " ");
-      pages.push(text.normalize("NFKC").replace(/[ \t]+\n/g, "\n").replace(/ {2,}/g, " "));
+      const page = await doc.getPage(i);
+      const content = await page.getTextContent();
+      pages.push(pageText(content.items));
+      // PDF link labels often say only "LinkedIn" or "GitHub".
+      const annotations = await page.getAnnotations();
+      for (const { url } of annotations) {
+        const profile = url?.match(/^https?:\/\/(?:www\.)?(github\.com\/[\w-]+|linkedin\.com\/in\/[\w-]+)/i);
+        if (profile) profiles.add(profile[1]);
+      }
     }
+    for (const link of profiles) if (!pages.some(page => page.includes(link))) pages.push(link);
     return { text: pages.join("\n\n"), pages: doc.numPages };
   } finally {
     await doc.destroy();
@@ -140,12 +148,16 @@ function render(r, hasJob) {
   group("All skills found in your resume", r.skills, "", "We couldn't detect skills. Add a Skills section.");
 
   // sections
-  const names = { contact: "Contact info", summary: "Summary", experience: "Experience", projects: "Projects", skills: "Skills", education: "Education" };
+  const names = { contact: "Contact info", summary: "Summary (optional)", experience: "Experience", projects: "Projects", skills: "Skills", education: "Education" };
   $("sections").replaceChildren(...Object.entries(names).map(([k, label]) => {
     const li = el("li", r.sections[k] ? "y" : "n2");
-    li.append(el("i", null, r.sections[k] ? "✓" : "✕"), el("span", null, label));
+    li.append(el("i", null, r.sections[k] ? "✓" : "?"), el("span", null, label));
+    li.setAttribute("aria-label", label + (r.sections[k] ? " detected" : " not detected"));
     return li;
   }));
+  $("sectionNote").textContent = !r.sections.skills && r.skills.length
+    ? "Skills were found in the text, but no separate skills heading was recognized. Check the extracted text above."
+    : "A question mark means Fitcheck couldn’t identify that section. Check the extracted text before editing your résumé.";
 
   // writing
   const w = $("writing");

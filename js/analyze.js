@@ -35,14 +35,39 @@ export const SKILLS = {
   "Customer support": ["customer support", "customer service", "zendesk", "helpdesk"],
 };
 
-const SECTIONS = {
-  contact: /\b(email|phone|linkedin|github|@)\b/i,
-  summary: /^\s*(summary|profile|about( me)?|objective)\s*$/im,
-  experience: /^\s*((work|professional) )?(experience|employment|work history)\s*$/im,
-  education: /^\s*(education|academics?|qualifications?)\s*$/im,
-  skills: /^\s*((technical|key|core) )?skills(\s*&\s*tools)?\s*$/im,
-  projects: /^\s*(projects?|personal projects|portfolio)\s*$/im,
+// Compare heading candidates only. A skill mentioned in prose isn't a section.
+const HEADINGS = {
+  summary: ["summary", "professional summary", "executive profile", "career overview", "professional overview", "career summary", "executive summary", "profile summary", "profile", "personal profile", "professional profile", "about", "about me", "objective", "career objective", "summary of qualifications", "personal statement"],
+  experience: ["experience", "work experience", "relevant work experience", "professional experience", "relevant experience", "industry experience", "employment", "employment history", "work history", "internship", "internships", "internship experience", "work experience and internships", "professional work experience", "professional history", "research experience", "work experiences", "professional experiences"],
+  education: ["education", "educational background", "education history", "academic background", "academic history", "academic details", "educational details", "academics", "academic", "qualification", "qualifications", "educational qualifications", "educational qualification", "academic qualifications", "academic qualification", "education and certifications", "education and training"],
+  skills: ["skills", "technical skills", "technical skills and interests", "skills and expertise", "technical skills and competencies", "technical skills and certifications", "key skills", "core skills", "skills and tools", "technical skills and tools", "technical expertise", "technical proficiency", "technical competencies", "core competencies", "technical proficiencies", "skills and technologies", "skills and abilities", "programming skills", "tech stack", "technology stack", "technical stack", "skills and interests", "technical and soft skills", "relevant skills", "technical knowledge", "skill set"],
+  projects: ["project", "projects", "personal projects", "selected projects", "key projects", "academic projects", "technical projects", "featured projects", "major projects", "project experience", "relevant projects", "projects and achievements", "personal and academic projects", "portfolio", "project work", "selected work", "software projects"],
 };
+
+const compact = text => text.toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]/g, "");
+const labels = new Map(Object.entries(HEADINGS).flatMap(([key, names]) =>
+  names.map(name => [compact(name), key])));
+
+function detectSections(text) {
+  const sections = Object.fromEntries(Object.keys(HEADINGS).map(key => [key, false]));
+  const skillGroups = new Set();
+  for (const row of text.split(/[\r\n\u2028\u2029]/)) {
+    // Some PDFs turn small caps into "S K I L L S" or "S KILLS".
+    const line = row.trim().replace(/^(?:[^\p{L}\p{N}]+|\d{1,2}[.)]\s*)/u, "");
+    const title = line.split(/[:：|•]|\s+[-–—]\s+|\t|\s{2,}(?=\S{3})/, 1)[0];
+    const key = labels.get(compact(line)) || labels.get(compact(title));
+    if (key) sections[key] = true;
+    // A grouped skills list can stand on its own without a "Skills" banner.
+    const group = line.match(/^(languages|programming languages|frameworks|libraries|databases|tools|technologies|frontend|backend|cloud|devops)\s*:\s*(.+)$/i);
+    if (group && findSkills(group[2]).size) skillGroups.add(group[1].toLowerCase());
+    // Account for a missing line break between an uppercase heading and its body.
+    const prefix = line.match(/^([A-Z][A-Z &]{1,60}?)\s+(?=[A-Z][a-z]|\d)/);
+    const joined = prefix && labels.get(compact(prefix[1]));
+    if (joined) sections[joined] = true;
+  }
+  if (skillGroups.size >= 2) sections.skills = true;
+  return sections;
+}
 
 const ACTION_VERBS = ["built", "created", "designed", "developed", "launched", "led", "improved", "reduced", "increased", "automated", "implemented", "shipped",
   "optimized", "migrated", "refactored", "delivered", "architected", "deployed", "integrated", "managed", "mentored", "owned", "scaled", "tested", "wrote",
@@ -77,11 +102,12 @@ export function contactInfo(text) {
 }
 
 export function bullets(text) {
-  return text.split(/\n/).map((l) => l.trim()).filter((l) => /^([-•*▪◦]|\d+[.)])\s+/.test(l) || (l.length > 40 && /^[A-Z][a-z]+ed\b/.test(l)))
-    .map((l) => l.replace(/^([-•*▪◦]|\d+[.)])\s+/, ""));
+  return text.split(/\n/).map((l) => l.trim()).filter((l) => /^([-–—•*▪◦]|\d+[.)])\s+/.test(l) || (l.length > 40 && /^[A-Z][a-z]+ed\b/.test(l)))
+    .map((l) => l.replace(/^([-–—•*▪◦]|\d+[.)])\s+/, ""));
 }
 
 export function analyze(resume, job = "") {
+  resume = resume.normalize("NFKC").replace(/[\u00ad\u200b-\u200d\ufeff]/g, "");
   const words = (resume.match(/\b[\w'+#.-]+\b/g) || []).length;
   const lower = resume.toLowerCase();
   const resumeSkills = findSkills(resume);
@@ -89,7 +115,7 @@ export function analyze(resume, job = "") {
   const matched = [...jobSkills].filter((s) => resumeSkills.has(s));
   const missing = [...jobSkills].filter((s) => !resumeSkills.has(s));
 
-  const sections = Object.fromEntries(Object.entries(SECTIONS).map(([k, re]) => [k, re.test(resume)]));
+  const sections = detectSections(resume);
   const contact = contactInfo(resume);
   sections.contact = !!(contact.email || contact.phone);
 
@@ -106,7 +132,7 @@ export function analyze(resume, job = "") {
   const secKeys = ["contact", "experience", "education", "skills", "projects"];
   const secGot = secKeys.filter((k) => sections[k]).length;
   add("Sections", (secGot / secKeys.length) * (jobSkills.size ? 15 : 25), jobSkills.size ? 15 : 25,
-    secGot === secKeys.length ? "All the key sections are there." : `Add a clear heading for: ${secKeys.filter((k) => !sections[k]).join(", ")}.`);
+    secGot === secKeys.length ? "All the key sections are there." : `Couldn’t identify these sections in the extracted text: ${secKeys.filter((k) => !sections[k]).join(", ")}. Check the line breaks and headings above.`);
   const bulletScore = bl.length ? Math.min(1, quantified / Math.max(3, bl.length * 0.4)) : 0;
   add("Measurable results", bulletScore * 15, 15, quantified >= 3 ? `${quantified} bullets include numbers. Nice.` : "Add numbers to your bullets: users, %, time saved, money, team size.");
   const verbScore = bl.length ? Math.min(1, startsWithVerb / Math.max(3, bl.length * 0.6)) : Math.min(1, verbHits.length / 8);
